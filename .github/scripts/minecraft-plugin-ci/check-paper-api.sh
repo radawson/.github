@@ -70,20 +70,21 @@ import sys
 src, dest = sys.argv[1], sys.argv[2]
 text = open(src, encoding="utf-8", errors="replace").read()
 versions = []
+coord = re.compile(
+    r"io\.papermc\.paper:paper-api:(?:jar:)?([^\s:]+)(?::[^\s]+)?"
+)
 
-# Maven: io.papermc.paper:paper-api:jar:VERSION[:scope]
-for match in re.finditer(
-    r"io\.papermc\.paper:paper-api:(?:jar:)?([^\s:]+)(?::[^\s]+)?",
-    text,
-):
-    versions.append(match.group(1))
-
-# Gradle conflict resolution: ... -> VERSION
-for match in re.finditer(
-    r"io\.papermc\.paper:paper-api:[^\n]*?->\s*([^\s]+)",
-    text,
-):
-    versions.append(match.group(1))
+for line in text.splitlines():
+    if "io.papermc.paper:paper-api:" not in line:
+        continue
+    # Gradle conflict lines look like: paper-api:requested -> resolved
+    # Only the resolved version is authoritative.
+    if "->" in line:
+        resolved = line.split("->", 1)[1].strip().split()[0]
+        versions.append(resolved)
+        continue
+    for match in coord.finditer(line):
+        versions.append(match.group(1))
 
 cleaned = []
 seen = set()
@@ -204,6 +205,9 @@ collect_maven() {
 
   if [[ "$resolved_any" -eq 0 ]]; then
     fail "Maven dependency resolution failed in every module, so the Paper API version could not be verified."
+  fi
+  if [[ "$failed" -eq 1 && ! -s "$found_file" ]]; then
+    fail "Maven dependency resolution failed in one or more modules before any io.papermc.paper:paper-api dependency could be verified."
   fi
   if [[ "$failed" -eq 1 ]]; then
     warn "Some Maven modules failed dependency resolution. Paper API versions were taken from the modules that resolved."

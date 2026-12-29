@@ -61,6 +61,7 @@ jobs:
 | `build-args` | `""` | Extra arguments appended to `./gradlew build` or `mvn -B verify`. |
 | `working-directory` | `.` | Project directory relative to the repository root. |
 | `lint` | `true` | When `true`, run report-only Checkstyle. Lint findings never fail the workflow. |
+| `artifact-name` | `""` | Optional upload name for built jars. Leave empty to generate a unique `plugin-jars-…` name. Set this when calling the workflow more than once in the same run if you want a stable download name. |
 
 ### Jobs
 
@@ -69,18 +70,18 @@ jobs:
 - Gradle: `./gradlew build` (falls back to a system `gradle` if the wrapper is missing)
 - Maven: `mvn -B verify` (uses `./mvnw` when present)
 
-Built jars from `**/build/libs/*.jar` or `**/target/*.jar` are uploaded as the `plugin-jars` artifact. Sources, javadoc, and test jars are omitted.
+Built jars from `**/build/libs/*.jar` or `**/target/*.jar` are uploaded as a workflow artifact. Sources, javadoc, and test jars are omitted. The default artifact name is unique within a workflow run so repeated or matrix calls do not collide.
 
 **Paper API check** resolves dependencies with the same build tool and searches every module:
 
 - Gradle: lists projects, then runs `dependencies` for the root project and each subproject
 - Maven: runs `dependency:tree` for the reactor, then retries module by module if the full reactor cannot resolve
 
-The job looks for `io.papermc.paper:paper-api` and requires at least one resolved version to match `paper-api-version`. A version matches when it equals the prefix or continues with `.`, `-`, `+`, or `_`. For example, `26.3` matches `26.3.build.273-stable` and does not match `26.4.1.build.12-stable`.
+The job looks for `io.papermc.paper:paper-api` and requires at least one resolved version to match `paper-api-version`. Gradle conflict lines such as `paper-api:requested -> resolved` are judged by the resolved version only. A version matches when it equals the prefix or continues with `.`, `-`, `+`, or `_`. For example, `26.3` matches `26.3.build.273-stable` and does not match `26.4.1.build.12-stable`.
 
 If Paper API is resolved but no version matches the prefix, the job fails with the versions that were found. If no `paper-api` dependency is found at all, the job emits a warning and succeeds. That keeps API-only or non-Paper modules from blocking CI while still catching an accidental Spigot-only or wrong-version Paper dependency when Paper API is present.
 
-**Lint** runs Checkstyle with the bundled config at [`.github/checkstyle/minecraft-plugin-checks.xml`](.github/checkstyle/minecraft-plugin-checks.xml). No per-repo Checkstyle file is required. Findings are written as GitHub annotations and a job summary. The lint job uses `continue-on-error` and the lint script exits 0, so style issues do not fail CI.
+**Lint** runs Checkstyle with the bundled config at [`.github/checkstyle/minecraft-plugin-checks.xml`](.github/checkstyle/minecraft-plugin-checks.xml). No per-repo Checkstyle file is required. The lint job uses Java 25 so Checkstyle can run even when the project builds on an older JDK. Findings are written as GitHub annotations and a job summary, with paths relative to the repository root. The lint job uses `continue-on-error` and the lint script exits 0, so style issues do not fail CI.
 
 ### Paper API check details
 

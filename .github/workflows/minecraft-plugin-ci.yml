@@ -33,6 +33,11 @@ on:
         required: false
         type: boolean
         default: true
+      artifact-name:
+        description: Name of the uploaded jar artifact. Override this when calling the workflow more than once in the same run.
+        required: false
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -106,10 +111,51 @@ jobs:
             "${{ steps.detect.outputs.tool }}" \
             "$RUNNER_TEMP/plugin-jars"
 
+      - name: Choose artifact name
+        id: artifact
+        env:
+          ARTIFACT_NAME: ${{ inputs.artifact-name }}
+          WORKING_DIRECTORY: ${{ inputs.working-directory }}
+          JAVA_VERSION: ${{ inputs.java-version }}
+          PAPER_API_VERSION: ${{ inputs.paper-api-version }}
+          BUILD_TOOL: ${{ inputs.build-tool }}
+          BUILD_ARGS: ${{ inputs.build-args }}
+        run: |
+          python3 - <<'PY'
+          import hashlib, os, re
+
+          def sanitize(value: str) -> str:
+              value = value.strip() or "root"
+              value = re.sub(r"[^A-Za-z0-9._-]+", "-", value).strip("-")
+              return value or "root"
+
+          requested = os.environ.get("ARTIFACT_NAME", "").strip()
+          if requested:
+              name = sanitize(requested)
+          else:
+              digest = hashlib.sha1(
+                  "|".join([
+                      os.environ.get("WORKING_DIRECTORY", "."),
+                      os.environ.get("JAVA_VERSION", ""),
+                      os.environ.get("PAPER_API_VERSION", ""),
+                      os.environ.get("BUILD_TOOL", ""),
+                      os.environ.get("BUILD_ARGS", ""),
+                      os.environ.get("RUNNER_NAME", ""),
+                      os.environ.get("GITHUB_RUN_ATTEMPT", ""),
+                  ]).encode()
+              ).hexdigest()[:8]
+              workdir = sanitize(os.environ.get("WORKING_DIRECTORY", "."))
+              unique = hashlib.sha1(os.urandom(16)).hexdigest()[:8]
+              name = f"plugin-jars-{workdir}-{digest}-{unique}"
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
+              fh.write(f"name={name}\n")
+          print(f"Artifact name: {name}")
+          PY
+
       - name: Upload built jars
         uses: actions/upload-artifact@v7
         with:
-          name: plugin-jars
+          name: ${{ steps.artifact.outputs.name }}
           path: ${{ runner.temp }}/plugin-jars
           if-no-files-found: warn
 
@@ -213,10 +259,14 @@ jobs:
         uses: actions/setup-java@v6
         with:
           distribution: temurin
-          java-version: ${{ inputs.java-version }}
+          # Checkstyle 14 requires Java 21+. Keep lint independent of the project JDK.
+          java-version: "25"
 
       - name: Run report-only Checkstyle
         continue-on-error: true
+        env:
+          LINT_PATH_PREFIX: ${{ inputs.working-directory }}
         run: |
           bash "$GITHUB_WORKSPACE/.radawson-github-ci/.github/scripts/minecraft-plugin-ci/run-lint.sh" \
-            "$GITHUB_WORKSPACE/.radawson-github-ci/.github/checkstyle/minecraft-plugin-checks.xml"
+            "$GITHUB_WORKSPACE/.radawson-github-ci/.github/checkstyle/minecraft-plugin-checks.xml" \
+            "${{ inputs.working-directory }}"

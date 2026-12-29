@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # Report-only Java lint using the shared Checkstyle config.
-# Usage: run-lint.sh <checkstyle-config-path>
+# Usage: run-lint.sh <checkstyle-config-path> [path-prefix]
 # Always exits 0 so lint findings never fail CI.
 set -uo pipefail
 
 config="${1:-}"
+path_prefix="${2:-${LINT_PATH_PREFIX:-}}"
 if [[ -z "$config" || ! -f "$config" ]]; then
   echo "::warning::Shared Checkstyle config was not found; skipping lint."
   exit 0
@@ -49,16 +50,40 @@ if [[ "$file_count" -eq 0 ]]; then
   exit 0
 fi
 
+java_major="$(java -version 2>&1 | python3 -c '
+import re, sys
+text = sys.stdin.read()
+match = re.search(r"version \"(\d+)", text)
+print(match.group(1) if match else "0")
+')"
+if [[ "${java_major}" -lt 21 ]]; then
+  echo "::warning::Checkstyle ${CHECKSTYLE_VERSION} requires Java 21 or newer; current Java is ${java_major}. Skipping lint."
+  if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
+    {
+      echo "## Lint report"
+      echo
+      echo "Checkstyle was skipped because the active JDK is older than Java 21."
+    } >> "$GITHUB_STEP_SUMMARY"
+  fi
+  exit 0
+fi
+
 echo "Running Checkstyle on ${file_count} Java file(s)"
 batch=0
 batch_files=()
+lint_errors=0
 flush_batch() {
   if [[ "${#batch_files[@]}" -eq 0 ]]; then
     return 0
   fi
   batch=$((batch + 1))
+  report_file="$report_dir/batch-${batch}.xml"
   # Checkstyle returns non-zero when it finds issues. Lint is report-only.
-  java -jar "$jar" -c "$config" -f xml -o "$report_dir/batch-${batch}.xml" "${batch_files[@]}" || true
+  if ! java -jar "$jar" -c "$config" -f xml -o "$report_file" "${batch_files[@]}"; then
+    if [[ ! -s "$report_file" ]]; then
+      lint_errors=$((lint_errors + 1))
+    fi
+  fi
   batch_files=()
 }
 
@@ -70,13 +95,21 @@ while IFS= read -r java_file; do
 done < "$file_list"
 flush_batch
 
-python3 - "$report_dir" <<'PY'
+if [[ "$lint_errors" -gt 0 ]]; then
+  echo "::warning::Checkstyle failed to produce a report for ${lint_errors} batch(es); lint results may be incomplete."
+fi
+
+python3 - "$report_dir" "$path_prefix" <<'PY'
 import glob
 import os
 import sys
 import xml.etree.ElementTree as ET
 
 report_dir = sys.argv[1]
+path_prefix = (sys.argv[2] if len(sys.argv) > 2 else "").strip().strip("/")
+if path_prefix in {".", ""}:
+    path_prefix = ""
+workspace = os.environ.get("GITHUB_WORKSPACE", "")
 findings = []
 for report in sorted(glob.glob(os.path.join(report_dir, "batch-*.xml"))):
     try:
@@ -85,10 +118,18 @@ for report in sorted(glob.glob(os.path.join(report_dir, "batch-*.xml"))):
         continue
     for file_node in root.findall("file"):
         path = file_node.get("name") or ""
-        rel = os.path.relpath(path) if path else ""
+        if path and workspace and os.path.isabs(path):
+            rel = os.path.relpath(path, workspace)
+        elif path:
+            rel = os.path.relpath(path)
+        else:
+            rel = ""
+        rel = rel.replace("\\", "/")
+        if path_prefix and rel and not rel.startswith(path_prefix + "/") and rel != path_prefix:
+            rel = f"{path_prefix}/{rel.lstrip('./')}"
         for error in file_node.findall("error"):
             findings.append({
-                "file": rel.replace("\\", "/"),
+                "file": rel,
                 "line": error.get("line") or "1",
                 "column": error.get("column") or "1",
                 "severity": error.get("severity") or "warning",
