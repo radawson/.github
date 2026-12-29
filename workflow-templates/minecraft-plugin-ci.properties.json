@@ -1,0 +1,12 @@
+{
+  "name": "Minecraft plugin CI",
+  "description": "Build, test, verify the Paper API version, and lint a Paper plugin with the shared reusable workflow.",
+  "iconName": "octicon plug",
+  "categories": ["Java"],
+  "filePatterns": [
+    "pom\\.xml$",
+    "build\\.gradle(\\.kts)?$",
+    "settings\\.gradle(\\.kts)?$",
+    "gradlew$"
+  ]
+}
