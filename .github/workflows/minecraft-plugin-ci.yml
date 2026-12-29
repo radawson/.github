@@ -1,0 +1,222 @@
+name: Minecraft plugin CI
+
+on:
+  workflow_call:
+    inputs:
+      java-version:
+        description: Temurin Java version used to compile and test the plugin.
+        required: false
+        type: string
+        default: "25"
+      paper-api-version:
+        description: Expected Paper API version prefix, for example 26.3.
+        required: false
+        type: string
+        default: "26.3"
+      build-tool:
+        description: Build tool to use. auto prefers Gradle when both Gradle and Maven files exist.
+        required: false
+        type: string
+        default: auto
+      build-args:
+        description: Extra arguments appended to the Gradle or Maven build command.
+        required: false
+        type: string
+        default: ""
+      working-directory:
+        description: Directory that contains the plugin project, relative to the repository root.
+        required: false
+        type: string
+        default: "."
+      lint:
+        description: Run report-only Checkstyle linting. Findings never fail the workflow.
+        required: false
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build and test
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ${{ inputs.working-directory }}
+        shell: bash
+    steps:
+      - name: Check out plugin repository
+        uses: actions/checkout@v7
+
+      - name: Resolve shared workflow source
+        id: shared
+        env:
+          JOB_CONTEXT: ${{ toJSON(job) }}
+        run: |
+          python3 - <<'PY'
+          import json, os
+          job = json.loads(os.environ["JOB_CONTEXT"])
+          repo = job.get("workflow_repository") or "radawson/.github"
+          sha = job.get("workflow_sha") or "main"
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
+              fh.write(f"repository={repo}\n")
+              fh.write(f"sha={sha}\n")
+          print(f"Shared CI source: {repo}@{sha}")
+          PY
+
+      - name: Check out shared CI files
+        uses: actions/checkout@v7
+        with:
+          repository: ${{ steps.shared.outputs.repository }}
+          ref: ${{ steps.shared.outputs.sha }}
+          path: .radawson-github-ci
+          sparse-checkout: |
+            .github/scripts/minecraft-plugin-ci
+            .github/checkstyle
+
+      - name: Detect build tool
+        id: detect
+        run: |
+          tool="$(bash "$GITHUB_WORKSPACE/.radawson-github-ci/.github/scripts/minecraft-plugin-ci/detect-build-tool.sh" "${{ inputs.build-tool }}" ".")"
+          echo "tool=$tool" >> "$GITHUB_OUTPUT"
+          echo "Detected build tool: $tool"
+
+      - name: Set up Temurin Java
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: ${{ inputs.java-version }}
+          cache: ${{ steps.detect.outputs.tool }}
+
+      - name: Build and test
+        run: |
+          extra_args=()
+          if [[ -n "${{ inputs.build-args }}" ]]; then
+            # shellcheck disable=SC2206
+            extra_args=(${{ inputs.build-args }})
+          fi
+          bash "$GITHUB_WORKSPACE/.radawson-github-ci/.github/scripts/minecraft-plugin-ci/run-build.sh" \
+            "${{ steps.detect.outputs.tool }}" \
+            "${extra_args[@]}"
+
+      - name: Collect built jars
+        run: |
+          bash "$GITHUB_WORKSPACE/.radawson-github-ci/.github/scripts/minecraft-plugin-ci/collect-jars.sh" \
+            "${{ steps.detect.outputs.tool }}" \
+            "$RUNNER_TEMP/plugin-jars"
+
+      - name: Upload built jars
+        uses: actions/upload-artifact@v7
+        with:
+          name: plugin-jars
+          path: ${{ runner.temp }}/plugin-jars
+          if-no-files-found: warn
+
+  paper-api:
+    name: Paper API check
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ${{ inputs.working-directory }}
+        shell: bash
+    steps:
+      - name: Check out plugin repository
+        uses: actions/checkout@v7
+
+      - name: Resolve shared workflow source
+        id: shared
+        env:
+          JOB_CONTEXT: ${{ toJSON(job) }}
+        run: |
+          python3 - <<'PY'
+          import json, os
+          job = json.loads(os.environ["JOB_CONTEXT"])
+          repo = job.get("workflow_repository") or "radawson/.github"
+          sha = job.get("workflow_sha") or "main"
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
+              fh.write(f"repository={repo}\n")
+              fh.write(f"sha={sha}\n")
+          print(f"Shared CI source: {repo}@{sha}")
+          PY
+
+      - name: Check out shared CI files
+        uses: actions/checkout@v7
+        with:
+          repository: ${{ steps.shared.outputs.repository }}
+          ref: ${{ steps.shared.outputs.sha }}
+          path: .radawson-github-ci
+          sparse-checkout: |
+            .github/scripts/minecraft-plugin-ci
+            .github/checkstyle
+
+      - name: Detect build tool
+        id: detect
+        run: |
+          tool="$(bash "$GITHUB_WORKSPACE/.radawson-github-ci/.github/scripts/minecraft-plugin-ci/detect-build-tool.sh" "${{ inputs.build-tool }}" ".")"
+          echo "tool=$tool" >> "$GITHUB_OUTPUT"
+          echo "Detected build tool: $tool"
+
+      - name: Set up Temurin Java
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: ${{ inputs.java-version }}
+          cache: ${{ steps.detect.outputs.tool }}
+
+      - name: Verify resolved Paper API version
+        run: |
+          bash "$GITHUB_WORKSPACE/.radawson-github-ci/.github/scripts/minecraft-plugin-ci/check-paper-api.sh" \
+            "${{ steps.detect.outputs.tool }}" \
+            "${{ inputs.paper-api-version }}"
+
+  lint:
+    name: Lint
+    if: ${{ inputs.lint }}
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    defaults:
+      run:
+        working-directory: ${{ inputs.working-directory }}
+        shell: bash
+    steps:
+      - name: Check out plugin repository
+        uses: actions/checkout@v7
+
+      - name: Resolve shared workflow source
+        id: shared
+        env:
+          JOB_CONTEXT: ${{ toJSON(job) }}
+        run: |
+          python3 - <<'PY'
+          import json, os
+          job = json.loads(os.environ["JOB_CONTEXT"])
+          repo = job.get("workflow_repository") or "radawson/.github"
+          sha = job.get("workflow_sha") or "main"
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
+              fh.write(f"repository={repo}\n")
+              fh.write(f"sha={sha}\n")
+          print(f"Shared CI source: {repo}@{sha}")
+          PY
+
+      - name: Check out shared CI files
+        uses: actions/checkout@v7
+        with:
+          repository: ${{ steps.shared.outputs.repository }}
+          ref: ${{ steps.shared.outputs.sha }}
+          path: .radawson-github-ci
+          sparse-checkout: |
+            .github/scripts/minecraft-plugin-ci
+            .github/checkstyle
+
+      - name: Set up Temurin Java
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: ${{ inputs.java-version }}
+
+      - name: Run report-only Checkstyle
+        continue-on-error: true
+        run: |
+          bash "$GITHUB_WORKSPACE/.radawson-github-ci/.github/scripts/minecraft-plugin-ci/run-lint.sh" \
+            "$GITHUB_WORKSPACE/.radawson-github-ci/.github/checkstyle/minecraft-plugin-checks.xml"
