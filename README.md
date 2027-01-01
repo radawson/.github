@@ -80,14 +80,14 @@ jobs:
 
 `extra-checkouts` is a comma- or newline-separated list. Each entry is one of:
 
-- `owner/repo` — clone the default branch to a sibling of the plugin checkout
-- `owner/repo@ref` — clone a branch, tag, or commit
+- `owner/repo` — clone the default branch beside the working directory
+- `owner/repo@ref` — clone a branch, tag, or commit, including a full or abbreviated SHA
 - `owner/repo:path` — clone the default branch to `path`
 - `owner/repo@ref:path` — clone `ref` to `path`
 
-`path` is relative to the plugin repository root. The default path is `../<repo>`, so a local layout that already uses `../clockworx-data` works in CI without changing Gradle files.
+`path` is relative to the plugin repository root. The default path is `../<repo>` from `working-directory`, so a local layout that already uses `../clockworx-data` works in CI without changing Gradle files.
 
-`actions/checkout` can only write inside `GITHUB_WORKSPACE`. A plugin checked out at the workspace root has no sibling directory inside that workspace. When `extra-checkouts` is set, the workflow therefore checks the plugin repository into a subdirectory named after the repository (`$GITHUB_WORKSPACE/<repo>`), clones extras beside it, and runs the build from that subdirectory. Callers that omit `extra-checkouts` keep the original workspace-root checkout.
+`actions/checkout` can only write inside `GITHUB_WORKSPACE`. A plugin checked out at the workspace root has no sibling directory inside that workspace. When `extra-checkouts` is set, the workflow therefore checks the plugin repository into a subdirectory named after the repository (`$GITHUB_WORKSPACE/<repo>`), clones extras beside the working directory, and runs the build from that working directory. Callers that omit `extra-checkouts` keep the original workspace-root checkout. Lint annotations stay relative to the plugin repository root.
 
 The extra clones use the default `GITHUB_TOKEN` and are intended for public repositories. They run in the build, Paper API, and lint jobs.
 

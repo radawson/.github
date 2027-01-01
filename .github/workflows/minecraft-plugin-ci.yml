@@ -42,8 +42,8 @@ on:
         description: >
           Extra public GitHub repositories to clone before the build. Comma- or
           newline-separated entries: owner/repo, owner/repo@ref, owner/repo:path,
-          or owner/repo@ref:path. The default path is a sibling of the plugin
-          checkout so ../repo resolves from the plugin working directory.
+          or owner/repo@ref:path. The default path is a sibling of the working
+          directory so ../repo resolves from the directory that runs the build.
         required: false
         type: string
         default: ""
@@ -100,7 +100,8 @@ jobs:
         run: |
           python3 "$GITHUB_WORKSPACE/.radawson-github-ci/.github/scripts/minecraft-plugin-ci/checkout-extra-repos.py" \
             "$PLUGIN_ROOT" \
-            "$EXTRA_CHECKOUTS"
+            "$EXTRA_CHECKOUTS" \
+            "${{ inputs.working-directory }}"
 
       - name: Detect build tool
         id: detect
@@ -229,7 +230,8 @@ jobs:
         run: |
           python3 "$GITHUB_WORKSPACE/.radawson-github-ci/.github/scripts/minecraft-plugin-ci/checkout-extra-repos.py" \
             "$PLUGIN_ROOT" \
-            "$EXTRA_CHECKOUTS"
+            "$EXTRA_CHECKOUTS" \
+            "${{ inputs.working-directory }}"
 
       - name: Detect build tool
         id: detect
@@ -301,7 +303,8 @@ jobs:
         run: |
           python3 "$GITHUB_WORKSPACE/.radawson-github-ci/.github/scripts/minecraft-plugin-ci/checkout-extra-repos.py" \
             "$PLUGIN_ROOT" \
-            "$EXTRA_CHECKOUTS"
+            "$EXTRA_CHECKOUTS" \
+            "${{ inputs.working-directory }}"
 
       - name: Set up Temurin Java
         uses: actions/setup-java@v6
@@ -313,8 +316,9 @@ jobs:
       - name: Run report-only Checkstyle
         continue-on-error: true
         env:
-          LINT_PATH_PREFIX: ${{ inputs.extra-checkouts == '' && inputs.working-directory || (inputs.working-directory == '.' && github.event.repository.name || format('{0}/{1}', github.event.repository.name, inputs.working-directory)) }}
+          LINT_PATH_PREFIX: ${{ inputs.working-directory }}
+          LINT_REPO_ROOT: ${{ inputs.extra-checkouts != '' && format('{0}/{1}', github.workspace, github.event.repository.name) || github.workspace }}
         run: |
           bash "$GITHUB_WORKSPACE/.radawson-github-ci/.github/scripts/minecraft-plugin-ci/run-lint.sh" \
             "$GITHUB_WORKSPACE/.radawson-github-ci/.github/checkstyle/minecraft-plugin-checks.xml" \
-            "${{ inputs.extra-checkouts == '' && inputs.working-directory || (inputs.working-directory == '.' && github.event.repository.name || format('{0}/{1}', github.event.repository.name, inputs.working-directory)) }}"
+            "${{ inputs.working-directory }}"

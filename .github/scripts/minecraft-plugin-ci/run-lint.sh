@@ -109,7 +109,7 @@ report_dir = sys.argv[1]
 path_prefix = (sys.argv[2] if len(sys.argv) > 2 else "").strip().strip("/")
 if path_prefix in {".", ""}:
     path_prefix = ""
-workspace = os.environ.get("GITHUB_WORKSPACE", "")
+repo_root = os.environ.get("LINT_REPO_ROOT") or os.environ.get("GITHUB_WORKSPACE", "")
 findings = []
 for report in sorted(glob.glob(os.path.join(report_dir, "batch-*.xml"))):
     try:
@@ -118,8 +118,8 @@ for report in sorted(glob.glob(os.path.join(report_dir, "batch-*.xml"))):
         continue
     for file_node in root.findall("file"):
         path = file_node.get("name") or ""
-        if path and workspace and os.path.isabs(path):
-            rel = os.path.relpath(path, workspace)
+        if path and repo_root and os.path.isabs(path):
+            rel = os.path.relpath(path, repo_root)
         elif path:
             rel = os.path.relpath(path)
         else:
