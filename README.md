@@ -11,7 +11,7 @@ A sample caller lives at [`workflow-templates/minecraft-plugin-ci.yml`](workflow
 ### Add the workflow to a plugin repository
 
 1. Copy `workflow-templates/minecraft-plugin-ci.yml` into the plugin repository as `.github/workflows/minecraft-plugin-ci.yml`.
-2. Adjust the `with:` inputs if the project needs a different Java version, Paper API prefix, build tool, extra build arguments, or working directory.
+2. Adjust the `with:` inputs if the project needs a different Java version, Paper API prefix, build tool, extra build arguments, working directory, or extra sibling checkouts.
 3. Commit the caller workflow. Pushes and pull requests targeting `dev` or `main` will call:
 
 ```yaml
@@ -51,6 +51,18 @@ jobs:
       lint: true
 ```
 
+Gradle composite builds that expect a sibling checkout, such as `includeBuild("../clockworx-data")`, can ask the workflow to clone that repository before Gradle runs:
+
+```yaml
+jobs:
+  ci:
+    uses: radawson/.github/.github/workflows/minecraft-plugin-ci.yml@main
+    with:
+      java-version: "25"
+      paper-api-version: "26.3"
+      extra-checkouts: radawson/clockworx-data
+```
+
 ### Inputs
 
 | Input | Default | Description |
@@ -62,6 +74,34 @@ jobs:
 | `working-directory` | `.` | Project directory relative to the repository root. |
 | `lint` | `true` | When `true`, run report-only Checkstyle. Lint findings never fail the workflow. |
 | `artifact-name` | `""` | Optional upload name for built jars. Leave empty to generate a unique `plugin-jars-…` name. Set this when calling the workflow more than once in the same run if you want a stable download name. |
+| `extra-checkouts` | `""` | Extra public GitHub repositories to clone before the build. Empty means no extra clones. |
+
+### Extra checkouts
+
+`extra-checkouts` is a comma- or newline-separated list. Each entry is one of:
+
+- `owner/repo` — clone the default branch to a sibling of the plugin checkout
+- `owner/repo@ref` — clone a branch, tag, or commit
+- `owner/repo:path` — clone the default branch to `path`
+- `owner/repo@ref:path` — clone `ref` to `path`
+
+`path` is relative to the plugin repository root. The default path is `../<repo>`, so a local layout that already uses `../clockworx-data` works in CI without changing Gradle files.
+
+`actions/checkout` can only write inside `GITHUB_WORKSPACE`. A plugin checked out at the workspace root has no sibling directory inside that workspace. When `extra-checkouts` is set, the workflow therefore checks the plugin repository into a subdirectory named after the repository (`$GITHUB_WORKSPACE/<repo>`), clones extras beside it, and runs the build from that subdirectory. Callers that omit `extra-checkouts` keep the original workspace-root checkout.
+
+The extra clones use the default `GITHUB_TOKEN` and are intended for public repositories. They run in the build, Paper API, and lint jobs.
+
+Example with an explicit ref, and with two repositories:
+
+```yaml
+extra-checkouts: radawson/clockworx-data@main
+```
+
+```yaml
+extra-checkouts: |
+  radawson/clockworx-data
+  radawson/other-lib@dev:../other-lib
+```
 
 ### Jobs
 
@@ -96,5 +136,7 @@ Set `paper-api-version` to the prefix the repository actually targets. A project
 ### Limitations
 
 The build job runs the project's normal Gradle or Maven lifecycle. Repositories that depend on locally installed artifacts, such as `org.spigotmc:spigot` from BuildTools, still need those artifacts available in CI. The shared workflow does not install Spigot or Paper server jars.
+
+`extra-checkouts` clones public GitHub repositories only. Private sibling repositories are out of scope for this input.
 
 The sample caller pins the reusable workflow to `@main`. After this workflow lands on `dev`, merge or cherry-pick it to `main` before plugin repositories that copy the sample can call it.

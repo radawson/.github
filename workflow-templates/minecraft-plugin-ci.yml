@@ -14,3 +14,5 @@ jobs:
       paper-api-version: "26.3"
       build-tool: auto
       lint: true
+      # Composite builds that need a sibling repository can pass:
+      # extra-checkouts: radawson/clockworx-data
